@@ -136,3 +136,39 @@ func restoreDefaultRegistrySettings() error {
 	}
 	return nil
 }
+
+const (
+	appPrefSubKey       = `Software\CrashTool`
+	appPrefAutoZipValue = "AutoZipOnStartup"
+)
+
+func isAutoZipOnStartupEnabled() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, appPrefSubKey, registry.QUERY_VALUE)
+	if err != nil {
+		return true
+	}
+	defer k.Close()
+
+	val, _, err := k.GetIntegerValue(appPrefAutoZipValue)
+	if err != nil {
+		return true
+	}
+	return val != 0
+}
+
+func setAutoZipOnStartupEnabled(enabled bool) error {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, appPrefSubKey, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("open/create %s: %w", appPrefSubKey, err)
+	}
+	defer k.Close()
+
+	var v uint32
+	if enabled {
+		v = 1
+	}
+	if err := k.SetDWordValue(appPrefAutoZipValue, v); err != nil {
+		return fmt.Errorf("set %s: %w", appPrefAutoZipValue, err)
+	}
+	return nil
+}

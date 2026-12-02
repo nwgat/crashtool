@@ -53,31 +53,38 @@ func checkMemoryDump() (label string, available bool) {
 	), true
 }
 
-func checkMinidumps() (label string, available bool) {
-	entries, err := os.ReadDir(minidumpDir)
+func listMinidumpFiles(dir string) ([]os.DirEntry, error) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return fmt.Sprintf("Small Memory Dump (Minidump) — %s\\  (No .dmp files found)", minidumpDir), false
+		return nil, err
 	}
 
-	var count int
-	var totalBytes int64
+	var dumps []os.DirEntry
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".dmp") {
-			count++
-			if fi, err := e.Info(); err == nil {
-				totalBytes += fi.Size()
-			}
+			dumps = append(dumps, e)
 		}
 	}
+	return dumps, nil
+}
 
-	if count == 0 {
+func checkMinidumps() (label string, available bool) {
+	dumps, err := listMinidumpFiles(minidumpDir)
+	if err != nil || len(dumps) == 0 {
 		return fmt.Sprintf("Small Memory Dump (Minidump) — %s\\  (No .dmp files found)", minidumpDir), false
+	}
+
+	var totalBytes int64
+	for _, e := range dumps {
+		if fi, err := e.Info(); err == nil {
+			totalBytes += fi.Size()
+		}
 	}
 
 	return fmt.Sprintf(
 		"Small Memory Dump (Minidump) — %s\\  (%d files, %s)",
 		minidumpDir,
-		count,
+		len(dumps),
 		humanBytes(totalBytes),
 	), true
 }
@@ -134,9 +141,9 @@ func createCrashDumpArchive(zipPath string, includeMemDmp, includeMinidump bool)
 	added := 0
 
 	abort := func(msg string) zipOutcome {
-		zw.Close()
-		outFile.Close()
-		os.Remove(zipPath)
+		_ = zw.Close()
+		_ = outFile.Close()
+		_ = os.Remove(zipPath)
 		return zipOutcome{
 			title:   "Compression Error",
 			message: msg,
@@ -152,26 +159,39 @@ func createCrashDumpArchive(zipPath string, includeMemDmp, includeMinidump bool)
 	}
 
 	if includeMinidump {
-		entries, err := os.ReadDir(minidumpDir)
+		dumps, err := listMinidumpFiles(minidumpDir)
 		if err == nil {
-			for _, e := range entries {
-				if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".dmp") {
-					src := filepath.Join(minidumpDir, e.Name())
-					dst := filepath.Join("Minidump", e.Name())
-					if err := writeZipEntry(zw, src, dst); err != nil {
-						return abort(fmt.Sprintf("Failed adding %s:\n%v", e.Name(), err))
-					}
-					added++
+			for _, e := range dumps {
+				src := filepath.Join(minidumpDir, e.Name())
+				dst := "Minidump/" + e.Name()
+				if err := writeZipEntry(zw, src, dst); err != nil {
+					return abort(fmt.Sprintf("Failed adding %s:\n%v", e.Name(), err))
 				}
+				added++
 			}
 		}
 	}
 
-	zw.Close()
-	outFile.Close()
+	if err := zw.Close(); err != nil {
+		_ = outFile.Close()
+		_ = os.Remove(zipPath)
+		return zipOutcome{
+			title:   "Compression Error",
+			message: fmt.Sprintf("Failed finalizing zip archive:\n%v", err),
+			flags:   windows.MB_ICONERROR,
+		}
+	}
+	if err := outFile.Close(); err != nil {
+		_ = os.Remove(zipPath)
+		return zipOutcome{
+			title:   "Compression Error",
+			message: fmt.Sprintf("Failed saving zip file:\n%v", err),
+			flags:   windows.MB_ICONERROR,
+		}
+	}
 
 	if added == 0 {
-		os.Remove(zipPath)
+		_ = os.Remove(zipPath)
 		return zipOutcome{
 			title:   "Nothing Compressed",
 			message: "No dump files were found to compress.",

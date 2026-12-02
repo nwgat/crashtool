@@ -43,6 +43,7 @@ var (
 	procGlobalUnlock     = kernel32.NewProc("GlobalUnlock")
 	procCreateFontW      = gdi32.NewProc("CreateFontW")
 	procCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
+	procDeleteObject     = gdi32.NewProc("DeleteObject")
 	procSetBkMode        = gdi32.NewProc("SetBkMode")
 	procSetTextColor     = gdi32.NewProc("SetTextColor")
 
@@ -82,6 +83,7 @@ const (
 	wmSetFont        = 0x0030
 	wmAppZipDone     = 0x8001
 
+	bnClicked    = 0
 	bmGetCheck   = 0x00F0
 	bmSetCheck   = 0x00F1
 	bstUnchecked = 0x0000
@@ -97,6 +99,9 @@ const (
 	cwUseDefault     = 0x80000000
 	clearTypeQuality = 5
 	transparentMode  = 1
+
+	dwmwaWindowCornerPreference = 33
+	dwmwcpRound                 = 2
 
 	// COLORREF (0x00BBGGRR)
 	colorBgSurface   = 0x00F6F6F6
@@ -147,14 +152,14 @@ type dropFiles struct {
 }
 
 type toolInfoW struct {
-	cbSize   uint32
-	uFlags   uint32
-	hwnd     windows.HWND
-	uId      uintptr
-	rect     rect
-	hinst    windows.Handle
-	lpszText *uint16
-	lParam   uintptr
+	cbSize     uint32
+	uFlags     uint32
+	hwnd       windows.HWND
+	uId        uintptr
+	rect       rect
+	hinst      windows.Handle
+	lpszText   *uint16
+	lParam     uintptr
 	lpReserved unsafe.Pointer
 }
 
@@ -162,6 +167,20 @@ var dpiScale = 1.0
 
 func px(v int32) int32 {
 	return int32(float64(v) * dpiScale)
+}
+
+func loWord(v uintptr) uint16 {
+	return uint16(v & 0xFFFF)
+}
+
+func hiWord(v uintptr) uint16 {
+	return uint16((v >> 16) & 0xFFFF)
+}
+
+func deleteObject(h windows.Handle) {
+	if h != 0 {
+		procDeleteObject.Call(uintptr(h))
+	}
 }
 
 func mustUTF16(s string) *uint16 {
